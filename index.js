@@ -18,7 +18,7 @@
 // task-cli list todo
 // task-cli list in-progress
 
-const fs = require("fs");
+const fs = require("fs/promises");
 
 const task_command = process.argv[2];
 
@@ -28,10 +28,8 @@ if (task_command == "add") {
   updateTask(process.argv[3], process.argv[4]);
 } else if (task_command == "delete") {
   deleteTask(process.argv[3]);
-} else if (task_command == "mark-in-progress") {
-  taskProgress(task_command, process.argv[3]);
-} else if (task_command == "mark-done") {
-  taskProgress(task_command, process.argv[3]);
+} else if (task_command == "mark-in-progress" || task_command == "mark-done") {
+  taskProgress(task_command.slice(5), process.argv[3]);
 } else {
   listTask(process.argv[3] ? process.argv[3] : "");
 }
@@ -42,17 +40,16 @@ function latestDate() {
   const localTime = new Date(today.getTime() + istOffset * 60000);
   return localTime;
 }
-function newTask(data) {
-  fs.readFile("taskData.json", (err, jsonData) => {
-    let previousdata = [];
-    if (!err) {
-      previousdata = JSON.parse(jsonData);
-    }
+async function newTask(description) {
+  try {
+    const data = await fs.readFile("taskData.json", "utf-8");
+
+    const arr = data ? JSON.parse(data) : [];
 
     const dataToWrite = {
-      id: previousdata.length,
+      id: arr.length,
 
-      description: data,
+      description: description,
 
       status: "todo",
       //(todo, in-progress, done)
@@ -60,60 +57,59 @@ function newTask(data) {
 
       updatedAt: latestDate(),
     };
-    previousdata.push(dataToWrite);
-    fs.writeFile("taskData.json", JSON.stringify(previousdata), function (err) {
-      if (err) {
-        return console.error(err);
-      }
+    arr.push(dataToWrite);
+    await fs.writeFile("taskData.json", JSON.stringify(arr, null, 2));
 
-      // If no error the remaining code executes
-
-      console.log(`Task added successfully (ID: ${dataToWrite.id})`);
-    });
-
-    console.log(previousdata);
-  });
+    console.log(`Task added successfully (ID: ${dataToWrite.id})`);
+  } catch (error) {
+    console.log(`Error : ${error.message}`);
+  }
 }
 
-function updateTask(taskId, description) {
-  fs.readFile("taskData.json", (err, data) => {
-    if (err) {
-      console.log(`Error in read File: ${err.message}`);
+async function updateTask(taskId, description) {
+  if (!taskId) {
+    console.log("Task id is required.");
+    return;
+  }
+  if (!description || !description.trim()) {
+    console.log("Description can`t be empty.");
+    return;
+  }
+  const id = Number(taskId);
+  try {
+    const data = await fs.readFile("taskData.json", "utf-8");
+
+    const arr = data ? JSON.parse(data) : [];
+
+    const task = arr.find((task) => task.id == id);
+    if (!task) {
+      console.log("There is no task with this id.");
       return;
     }
-    const arr = JSON.parse(data);
+    task.description = description;
+    task.updatedAt = latestDate();
+    // console.log(task);
 
-    for (let i = 0; i < arr.length; i++) {
-      if (arr[i].id == taskId) {
-        arr[i].description = description;
-        arr[i].updatedAt = latestDate();
-        console.log(arr[i]);
+    await fs.writeFile("taskData.json", JSON.stringify(arr, null, 2));
 
-        fs.writeFile("taskData.json", JSON.stringify(arr), function (err) {
-          if (err) {
-            return console.error(err);
-          }
-          console.log("task updated succesfully.");
-        });
-
-        return;
-      }
-    }
-    console.log("there is no matching id.");
-  });
-  // console.log(`${taskId}  ${description}`);
+    console.log("task updated succesfully.");
+  } catch (error) {
+    console.log(`Error : ${error.message}`);
+  }
 }
 
-function deleteTask(taskId) {
-  fs.readFile("taskData.json", (err, data) => {
-    if (err) {
-      console.log(`Error in read File: ${err.message}`);
-      return;
-    }
-    const arr = JSON.parse(data);
+async function deleteTask(taskId) {
+  if (!taskId) {
+    console.log("Task id is required.");
+    return;
+  }
+  const id = Number(taskId);
+  try {
+    const data = await fs.readFile("taskData.json", "utf-8");
 
+    const arr = data ? JSON.parse(data) : [];
     const deletedTaskArr = arr.filter((task) => {
-      return task.id != taskId;
+      return task.id != id;
     });
 
     if (arr.length === deletedTaskArr.length) {
@@ -121,62 +117,64 @@ function deleteTask(taskId) {
       return;
     }
 
-    fs.writeFile(
+    await fs.writeFile(
       "taskData.json",
-      JSON.stringify(deletedTaskArr),
-      function (err) {
-        if (err) {
-          return console.error(err);
-        }
-        console.log("Task deleted Succesfully.");
-      },
+      JSON.stringify(deletedTaskArr, null, 2),
     );
-  });
+
+    console.log("Task deleted successfully.");
+  } catch (error) {
+    console.log(`Error : ${error.message}`);
+    return;
+  }
 }
 
-function taskProgress(taskStatus, taskId) {
-  fs.readFile("taskData.json", (err, data) => {
-    if (err) {
-      console.log(`Error in read File: ${err.message}`);
-      return;
-    }
-    const arr = JSON.parse(data);
+async function taskProgress(taskStatus, taskId) {
+  const validateTaskStaus = ["todo", "in-progress", "done"];
+  if (!taskProgress || !validateTaskStaus.includes(taskStatus)) {
+    console.log("Invalid status. Use: todo | in-progress | done");
+    return;
+  }
 
-    for (let i = 0; i < arr.length; i++) {
-      if (arr[i].id == taskId) {
-        arr[i].status = taskStatus;
+  if (!taskId) {
+    console.log("Task id is required.");
+    return;
+  }
+  const id = Number(taskId);
+  try {
+    const data = await fs.readFile("taskData.json", "utf-8");
 
-        console.log(arr[i]);
+    const arr = data ? JSON.parse(data) : [];
 
-        fs.writeFile("taskData.json", JSON.stringify(arr), function (err) {
-          if (err) {
-            return console.error(err);
-          }
-          console.log("task progress updated succesfully.");
-        });
+    const task = arr.find((task) => task.id == id);
 
-        return;
-      }
-    }
-    console.log("there is no matching id.");
-  });
-}
-function listTask(taskStatus) {
-  fs.readFile("taskData.json", (err, data) => {
-    if (err) {
-      console.log(`Error in reading file:${err.message}`);
-    }
-    const arr = JSON.parse(data);
-    if (taskStatus) {
-      const filter_arr = arr.filter((task) => {
-        return task.status === taskStatus;
-      });
-
-      console.log(filter_arr);
-
+    if (!task) {
+      console.log("There is no task with this id.");
       return;
     }
 
-    console.log(arr);
-  });
+    task.status = taskStatus;
+
+    await fs.writeFile("taskData.json", JSON.stringify(arr, null, 2));
+
+    console.log("Task status updated succesfully.");
+  } catch (error) {
+    console.log(`Error : ${error.message}`);
+    return;
+  }
+}
+async function listTask(taskStatus) {
+  try {
+    const data = await fs.readFile("taskData.json", "utf-8");
+
+    const arr = data ? JSON.parse(data) : [];
+
+    const result = taskStatus
+      ? arr.filter((task) => task.status === taskStatus)
+      : arr;
+
+    console.log(result);
+  } catch (error) {
+    console.log(`Error :${error.message}`);
+  }
 }
